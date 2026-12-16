@@ -213,8 +213,26 @@
     <button id="unoverlapBtn" title="Push apart any overlapping nodes and labels">Unoverlap</button>
     <button id="radialSortBtn" title="Arrange graph radially around the selected node, grouped by node type">Radial by Type</button>
     <button id="linkToggleBtn" title="Find how two artists connect through collaborators, labels, and peers">Link 2 Artists</button>
+    <button id="tasteTourBtn" style="background:#15803d; border-color:#22c55e; color:#fff;" title="Play a 10-second taste from the middle of each unheard artist's biggest hit">▶ 10s Taste Tour</button>
     <button id="clearBtn">Clear</button>
   </header>
+
+  <div id="tasteBar" style="display:none; align-items:center; gap:10px; padding:8px 14px; background:#0f2419; border-bottom:1px solid #22c55e; flex-wrap:wrap;">
+    <img id="tasteCover" src="" alt="" style="width:36px; height:36px; border-radius:6px; object-fit:cover; display:none; border:1px solid #22c55e;" />
+    <div style="min-width:180px;">
+      <div style="font-size:13px; font-weight:600; color:#bbf7d0;" id="tasteNowPlaying">Starting 10s Taste Tour...</div>
+      <div style="width:200px; height:5px; background:#1e293b; border-radius:999px; overflow:hidden; margin-top:4px;">
+        <div id="tasteProgress" style="width:0%; height:100%; background:#22c55e; transition:width 0.1s linear;"></div>
+      </div>
+    </div>
+    <span id="tasteCounter" class="muted" style="font-size:12px;">0 / 0</span>
+    <button id="tastePauseBtn">⏸ Pause</button>
+    <button id="tasteNextBtn">⏭ Next</button>
+    <button id="tasteSaveBtn">★ Save</button>
+    <button id="tasteHeardBtn">✓ Already Know</button>
+    <button id="tasteFullBtn">🎧 Full Track</button>
+    <button id="tasteStopBtn">■ Stop</button>
+  </div>
 
   <div id="linkBar" style="display:none; align-items:center; gap:8px; padding:8px 14px; background:#181e2d; border-bottom:1px solid #334155; flex-wrap:wrap;">
     <strong style="font-size:13px; color:#fbbf24;">Link Artists:</strong>
@@ -338,6 +356,7 @@
         { selector: "node.heard", style: { "opacity": 0.35 } },
         { selector: "node.seed", style: { "border-color": "#facc15", "border-width": 3 } },
         { selector: "node.path-highlight", style: { "border-color": "#fbbf24", "border-width": 4.5, "z-index": 20 } },
+        { selector: "node.tour-playing", style: { "border-color": "#22c55e", "border-width": 5, "z-index": 25 } },
         { selector: "edge.path-highlight", style: { "line-color": "#fbbf24", "target-arrow-color": "#fbbf24", "width": 3.2, "label": "data(relationLabel)", "color": "#fef08a", "z-index": 20 } },
         {
           selector: "edge",
@@ -1102,6 +1121,193 @@
       resolveOverlaps(24, 140);
       setStatus("Unoverlapped nodes.");
     });
+    // --- 10-Second Taste Tour ---
+    const tasteAudio = new Audio();
+    tasteAudio.crossOrigin = "anonymous";
+    const tasteCache = new Map();
+    let tourActive = false;
+    let tourPaused = false;
+    let tourQueue = [];
+    let tourIdx = 0;
+    let tourElapsed = 0;
+    let tourTimer = null;
+    const TASTE_SECONDS = 10.0;
+    const TASTE_START_OFFSET = 10.0; // Middle of the 30s chorus preview (10s -> 20s)
+
+    async function fetchTaste(artistName) {
+      const key = artistName.toLowerCase();
+      if (tasteCache.has(key)) return tasteCache.get(key);
+      try {
+        const res = await fetch(`/api/taste?name=${encodeURIComponent(artistName)}`);
+        const data = await res.json();
+        tasteCache.set(key, data);
+        return data;
+      } catch (_) {
+        return { found: false };
+      }
+    }
+
+    function stopTasteTour(msg = "Taste tour stopped.") {
+      tourActive = false;
+      tourPaused = false;
+      if (tourTimer) {
+        clearInterval(tourTimer);
+        tourTimer = null;
+      }
+      tasteAudio.pause();
+      tasteAudio.src = "";
+      cy.nodes().removeClass("tour-playing");
+      document.getElementById("tasteBar").style.display = "none";
+      document.getElementById("tasteTourBtn").textContent = "▶ 10s Taste Tour";
+      if (msg) setStatus(msg);
+    }
+
+    async function playTourIndex(idx) {
+      if (!tourActive) return;
+      if (tourTimer) {
+        clearInterval(tourTimer);
+        tourTimer = null;
+      }
+      tasteAudio.pause();
+      cy.nodes().removeClass("tour-playing");
+
+      if (idx >= tourQueue.length) {
+        stopTasteTour("Finished 10s Taste Tour!");
+        return;
+      }
+      tourIdx = idx;
+      const nodeId = tourQueue[idx];
+      const n = nodeStore.get(nodeId);
+      if (!n) {
+        playTourIndex(idx + 1);
+        return;
+      }
+
+      document.getElementById("tasteCounter").textContent = `${idx + 1} / ${tourQueue.length}`;
+      document.getElementById("tasteNowPlaying").textContent = `Loading ${n.label}...`;
+      document.getElementById("tasteProgress").style.width = "0%";
+      document.getElementById("tasteCover").style.display = "none";
+
+      selectNode(nodeId);
+      const el = cy.getElementById(nodeId);
+      if (el.length) el.addClass("tour-playing");
+
+      // Pre-fetch the next artist in parallel for instant transitions
+      if (idx + 1 < tourQueue.length) {
+        const nextNode = nodeStore.get(tourQueue[idx + 1]);
+        if (nextNode) fetchTaste(nextNode.label);
+      }
+
+      const taste = await fetchTaste(n.label);
+      if (!tourActive || tourIdx !== idx) return;
+
+      if (!taste.found || !taste.preview_url) {
+        document.getElementById("tasteNowPlaying").textContent = `${n.label} — no preview found, skipping...`;
+        setTimeout(() => {
+          if (tourActive && tourIdx === idx) playTourIndex(idx + 1);
+        }, 700);
+        return;
+      }
+
+      if (taste.cover) {
+        const cov = document.getElementById("tasteCover");
+        cov.src = taste.cover;
+        cov.style.display = "block";
+      }
+      document.getElementById("tasteNowPlaying").textContent = `${taste.artist} — "${taste.track_title}"`;
+      document.getElementById("tastePauseBtn").textContent = "⏸ Pause";
+      tourPaused = false;
+      tourElapsed = 0;
+
+      tasteAudio.src = taste.preview_url;
+      tasteAudio.onloadedmetadata = () => {
+        if (!tourActive || tourIdx !== idx) return;
+        const dur = isFinite(tasteAudio.duration) ? tasteAudio.duration : 30;
+        const startAt = dur > TASTE_SECONDS + 4 ? Math.min(TASTE_START_OFFSET, (dur - TASTE_SECONDS) / 2) : 0;
+        try {
+          tasteAudio.currentTime = startAt;
+        } catch (_) {}
+        tasteAudio.play().catch(() => {});
+      };
+      tasteAudio.onerror = () => {
+        if (tourActive && tourIdx === idx) playTourIndex(idx + 1);
+      };
+      tasteAudio.load();
+
+      tourTimer = setInterval(() => {
+        if (!tourActive || tourPaused) return;
+        tourElapsed += 0.1;
+        const pct = Math.min(100, (tourElapsed / TASTE_SECONDS) * 100);
+        document.getElementById("tasteProgress").style.width = `${pct}%`;
+        if (tourElapsed >= TASTE_SECONDS) {
+          clearInterval(tourTimer);
+          tourTimer = null;
+          playTourIndex(idx + 1);
+        }
+      }, 100);
+    }
+
+    function startTasteTour() {
+      if (tourActive) {
+        stopTasteTour();
+        return;
+      }
+      // Build queue: all visible unheard artists in the graph (excluding seed artist unless it's the only one)
+      const seedArtists = new Set(seedIds);
+      cy.edges('[relation="performed_by"]').forEach((edge) => {
+        if (seedIds.has(edge.source().id())) seedArtists.add(edge.target().id());
+      });
+      const allArtists = cy
+        .nodes('[type="artist"]:visible')
+        .map((el) => el.id());
+      let queue = allArtists.filter((id) => !seedArtists.has(id) && !heardSet.has(id));
+      if (queue.length === 0) queue = allArtists.filter((id) => !heardSet.has(id));
+      if (queue.length === 0) {
+        setStatus("No unheard artists in the graph to taste-test.");
+        return;
+      }
+
+      tourQueue = queue;
+      tourActive = true;
+      tourPaused = false;
+      document.getElementById("tasteBar").style.display = "flex";
+      document.getElementById("tasteTourBtn").textContent = "■ Stop Tour";
+      playTourIndex(0);
+    }
+
+    document.getElementById("tasteTourBtn").addEventListener("click", startTasteTour);
+    document.getElementById("tasteStopBtn").addEventListener("click", () => stopTasteTour());
+    document.getElementById("tasteNextBtn").addEventListener("click", () => {
+      if (tourActive) playTourIndex(tourIdx + 1);
+    });
+    document.getElementById("tastePauseBtn").addEventListener("click", () => {
+      if (!tourActive) return;
+      tourPaused = !tourPaused;
+      if (tourPaused) {
+        tasteAudio.pause();
+        document.getElementById("tastePauseBtn").textContent = "▶ Resume";
+      } else {
+        tasteAudio.play().catch(() => {});
+        document.getElementById("tastePauseBtn").textContent = "⏸ Pause";
+      }
+    });
+    document.getElementById("tasteSaveBtn").addEventListener("click", () => {
+      if (tourActive && tourQueue[tourIdx]) toggleSave(tourQueue[tourIdx]);
+    });
+    document.getElementById("tasteHeardBtn").addEventListener("click", () => {
+      if (tourActive && tourQueue[tourIdx]) {
+        toggleHeard(tourQueue[tourIdx]);
+        playTourIndex(tourIdx + 1);
+      }
+    });
+    document.getElementById("tasteFullBtn").addEventListener("click", () => {
+      if (tourActive && tourQueue[tourIdx]) {
+        const nid = tourQueue[tourIdx];
+        stopTasteTour("Switched to full track preview.");
+        loadPreview(nid);
+      }
+    });
+
     async function runLinkArtists() {
       const a = document.getElementById("linkArtistA").value.trim();
       const b = document.getElementById("linkArtistB").value.trim();

@@ -12,6 +12,7 @@ from providers import (
     expand_recording,
     expand_release,
     find_artist_path,
+    resolve_artist_taste,
     resolve_artwork,
     resolve_preview,
     search_seed,
@@ -73,6 +74,11 @@ def api_link(
         return find_artist_path(a, b, max_hops=max_hops)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/taste")
+def api_taste(name: str = Query(..., min_length=1)):
+    return resolve_artist_taste(name)
 
 
 @app.get("/api/art")

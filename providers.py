@@ -1434,6 +1434,62 @@ def find_artist_path(artist_a: str, artist_b: str, max_hops: int = 3) -> Dict[st
     }
 
 
+def resolve_artist_taste(name: str) -> Dict[str, Any]:
+    """Return an artist's biggest hit + 30s MP3 preview URL from Deezer (zero API key)."""
+    q = (name or "").strip()
+    if not q:
+        return {"found": False}
+
+    # 1. Resolve Deezer artist ID (long cache)
+    id_key = f"deezer_artist_id_v1:{q.lower()}"
+    deezer_id = cache_get(id_key)
+    if deezer_id is None:
+        try:
+            url = f"https://api.deezer.com/search/artist?limit=5&q={urllib.parse.quote(q)}"
+            data = fetch_json(url, is_musicbrainz=False, ttl=86400 * 30, timeout=8.0)
+            target_norm = _norm_name(q)
+            found_id = ""
+            for item in data.get("data", []):
+                cand_norm = _norm_name(item.get("name", ""))
+                if cand_norm == target_norm:
+                    found_id = str(item["id"])
+                    break
+            if not found_id:
+                for item in data.get("data", []):
+                    cand_norm = _norm_name(item.get("name", ""))
+                    if target_norm and (target_norm in cand_norm or cand_norm in target_norm):
+                        found_id = str(item["id"])
+                        break
+            deezer_id = found_id
+            cache_set(id_key, deezer_id, ttl=86400 * 30)
+        except Exception:
+            return {"found": False}
+
+    if not deezer_id:
+        return {"found": False}
+
+    # 2. Fetch top tracks (short 15-min cache because Deezer preview MP3 tokens expire)
+    try:
+        top_url = f"https://api.deezer.com/artist/{deezer_id}/top?limit=5"
+        top_data = fetch_json(top_url, is_musicbrainz=False, ttl=900, timeout=8.0)
+        for tr in top_data.get("data", []):
+            prev = tr.get("preview")
+            if prev:
+                alb = tr.get("album") or {}
+                return {
+                    "found": True,
+                    "artist": (tr.get("artist") or {}).get("name") or q,
+                    "track_title": tr.get("title") or "",
+                    "album_title": alb.get("title") or "",
+                    "cover": alb.get("cover_medium") or alb.get("cover") or "",
+                    "preview_url": prev,
+                    "deezer_link": tr.get("link") or "",
+                }
+    except Exception:
+        pass
+    return {"found": False}
+
+
 def resolve_preview(query: str, url: Optional[str] = None) -> Dict[str, Any]:
     q_enc = urllib.parse.quote(query)
     links = {

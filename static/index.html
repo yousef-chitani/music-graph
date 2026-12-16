@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music Graph Explorer (v1)</title>
+  <script src="https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: #161a24;
+      border-bottom: 1px solid #262c3d;
+      flex-wrap: wrap;
+    }
+    header input[type="text"] {
+      flex: 1;
+      min-width: 260px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0f1117;
+      color: #f8fafc;
+      font-size: 14px;
+    }
+    button, select {
+      padding: 7px 11px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #1e2433;
+      color: #e2e8f0;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button:hover { background: #2a3247; }
+    button.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    button.primary:hover { background: #1d4ed8; }
+    button:disabled { opacity: 0.5; cursor: wait; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 6px 14px;
+      background: #12151e;
+      border-bottom: 1px solid #222838;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .toolbar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    .status-bar {
+      margin-left: auto;
+      color: #94a3b8;
+    }
+
+    main {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+    #cy {
+      flex: 1;
+      background: #0b0d12;
+      min-width: 0;
+    }
+    aside {
+      width: 370px;
+      max-width: 45vw;
+      background: #141822;
+      border-left: 1px solid #262c3d;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 14px;
+      gap: 12px;
+    }
+    .card {
+      background: #1b202e;
+      border: 1px solid #2a3145;
+      border-radius: 8px;
+      padding: 11px;
+    }
+    .card h3 {
+      margin: 0 0 6px 0;
+      font-size: 14px;
+      color: #f1f5f9;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      margin-right: 6px;
+    }
+    .badge-artist { background: #1e3a8a; color: #93c5fd; }
+    .badge-recording { background: #14532d; color: #86efac; }
+    .badge-release { background: #78350f; color: #fcd34d; }
+    .badge-label { background: #4c1d95; color: #d8b4fe; }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .tag {
+      display: inline-block;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      color: #cbd5e1;
+      margin: 2px 4px 2px 0;
+    }
+    .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .links-row a {
+      color: #60a5fa;
+      text-decoration: none;
+    }
+    .links-row a:hover { text-decoration: underline; }
+
+    .candidate-list, .conn-list, .saved-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .list-item {
+      padding: 6px 8px;
+      background: #121622;
+      border: 1px solid #262e42;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .list-item:hover { background: #1f2638; border-color: #3b82f6; }
+    .muted { color: #94a3b8; font-size: 12px; }
+    iframe.player {
+      width: 100%;
+      border: 0;
+      border-radius: 6px;
+      margin-top: 8px;
+      background: #000;
+    }
+    #candidatesBox {
+      position: absolute;
+      top: 10px;
+      left: 14px;
+      width: 440px;
+      max-width: calc(100% - 28px);
+      z-index: 20;
+      background: #161b28;
+      border: 1px solid #3b82f6;
+      border-radius: 8px;
+      padding: 10px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Music Graph</strong>
+    <input
+      id="seedInput"
+      type="text"
+      placeholder="Paste YT Music / Bandcamp / SoundCloud URL, or type e.g. 'Ninajirachi' or 'Porter Robinson - Cheerleader'"
+    />
+    <button id="searchBtn" class="primary">Seed / Add</button>
+    <select id="layoutSelect" title="Graph layout">
+      <option value="radial_tree" selected>Radial Branches</option>
+      <option value="cose">Force (COSE)</option>
+      <option value="breadthfirst">Tree (Breadthfirst)</option>
+      <option value="concentric">Concentric</option>
+    </select>
+    <button id="fitBtn">Fit</button>
+    <button id="unoverlapBtn" title="Push apart any overlapping nodes and labels">Unoverlap</button>
+    <button id="radialSortBtn" title="Arrange graph radially around the selected node, grouped by node type">Radial by Type</button>
+    <button id="linkToggleBtn" title="Find how two artists connect through collaborators, labels, and peers">Link 2 Artists</button>
+    <button id="clearBtn">Clear</button>
+  </header>
+
+  <div id="linkBar" style="display:none; align-items:center; gap:8px; padding:8px 14px; background:#181e2d; border-bottom:1px solid #334155; flex-wrap:wrap;">
+    <strong style="font-size:13px; color:#fbbf24;">Link Artists:</strong>
+    <input id="linkArtistA" type="text" placeholder="Artist A (e.g. Ninajirachi)" style="padding:6px 9px; border-radius:6px; border:1px solid #334155; background:#0f1117; color:#f8fafc; width:200px;" />
+    <span class="muted">↔</span>
+    <input id="linkArtistB" type="text" placeholder="Artist B (e.g. A. G. Cook)" style="padding:6px 9px; border-radius:6px; border:1px solid #334155; background:#0f1117; color:#f8fafc; width:200px;" />
+    <button id="findLinkBtn" class="primary">Find Path</button>
+    <span id="linkResultText" class="muted" style="font-size:12px;"></span>
+  </div>
+
+  <div class="toolbar">
+    <span>Layers:</span>
+    <label><input type="checkbox" class="layer-toggle" value="hard" checked /> <span class="dot" style="background:#94a3b8"></span> Hard Credits</label>
+    <label><input type="checkbox" class="layer-toggle" value="label" checked /> <span class="dot" style="background:#c27bff"></span> Labels</label>
+    <label><input type="checkbox" class="layer-toggle" value="sample" checked /> <span class="dot" style="background:#f87171"></span> Samples</label>
+    <label><input type="checkbox" class="layer-toggle" value="soft" checked /> <span class="dot" style="background:#38bdf8"></span> Scene Peers</label>
+    <label style="margin-left:8px;"><input type="checkbox" id="edgeLabelsToggle" /> All Edge Labels</label>
+    <span style="margin-left:10px;">Nodes:</span>
+    <span><span class="dot" style="background:#5b9bff"></span> Artist</span>
+    <span><span class="dot" style="background:#4fd18b"></span> Track</span>
+    <span><span class="dot" style="background:#f5a642"></span> Release</span>
+    <span><span class="dot" style="background:#c27bff"></span> Label</span>
+    <span class="status-bar" id="statusBar">Ready</span>
+  </div>
+
+  <main>
+    <div id="cy"></div>
+
+    <div id="candidatesBox">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong style="font-size:13px;">Pick a seed to add to graph</strong>
+        <button id="closeCandidatesBtn" style="padding:2px 7px; font-size:11px;">Close</button>
+      </div>
+      <div id="urlInfoText" class="muted" style="margin-bottom:6px;"></div>
+      <div id="candidateList" class="candidate-list"></div>
+    </div>
+
+    <aside>
+      <div class="card" id="inspectorCard">
+        <h3>Inspector</h3>
+        <div class="muted">
+          Search a song, artist, album, or paste a YouTube Music / Bandcamp / SoundCloud link above.<br /><br />
+          Click any node to inspect &amp; branch it, or <b>double-click</b> a node to expand it immediately.
+        </div>
+      </div>
+
+      <div class="card" id="newForYouCard">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 style="margin:0;">New For You (<span id="newCount">0</span>)</h3>
+          <span class="muted" style="font-size:11px;">1-click audition</span>
+        </div>
+        <div id="newForYouList" class="conn-list" style="margin-top:6px;">
+          <div class="muted">Seed a song or artist to see new music here.</div>
+        </div>
+      </div>
+
+      <div class="card" id="playerCard" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 style="margin:0;">Preview</h3>
+          <button id="closePlayerBtn" style="padding:2px 7px; font-size:11px;">Close</button>
+        </div>
+        <div id="playerBody"></div>
+      </div>
+
+      <div class="card" id="connectionsCard" style="display:none;">
+        <h3>Connections (<span id="connCount">0</span>)</h3>
+        <div id="connList" class="conn-list"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 style="margin:0;">Saved Trail (<span id="savedCount">0</span>)</h3>
+          <button id="copySavedBtn" style="padding:2px 7px; font-size:11px;">Copy</button>
+        </div>
+        <div id="savedList" class="saved-list" style="margin-top:6px;">
+          <div class="muted">Click "+ Save" on any node to collect discoveries.</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const nodeStore = new Map();
+    const savedMap = new Map();
+    const seedIds = new Set();
+    const heardSet = new Set(JSON.parse(localStorage.getItem("music_graph_heard") || "[]"));
+    let selectedNodeId = null;
+
+    function persistHeard() {
+      localStorage.setItem("music_graph_heard", JSON.stringify(Array.from(heardSet)));
+    }
+
+    const cy = cytoscape({
+      container: document.getElementById("cy"),
+      elements: [],
+      style: [
+        {
+          selector: "node",
+          style: {
+            "label": "data(label)",
+            "color": "#e2e8f0",
+            "font-size": "11px",
+            "text-valign": "bottom",
+            "text-margin-y": 5,
+            "text-outline-color": "#0b0d12",
+            "text-outline-width": 2,
+            "text-max-width": "110px",
+            "text-wrap": "ellipsis",
+            "width": 28,
+            "height": 28,
+            "border-width": 2,
+            "border-color": "#1e293b",
+          },
+        },
+        { selector: 'node[type="artist"]', style: { "background-color": "#5b9bff", "border-color": "#5b9bff", "border-width": 3, "width": 44, "height": 44 } },
+        { selector: 'node[type="recording"]', style: { "background-color": "#4fd18b", "border-color": "#4fd18b", "border-width": 2.5, "shape": "round-rectangle", "width": 34, "height": 34 } },
+        { selector: 'node[type="release"]', style: { "background-color": "#f5a642", "border-color": "#f5a642", "border-width": 3, "shape": "round-rectangle", "width": 40, "height": 40 } },
+        { selector: 'node[type="label"]', style: { "background-color": "#c27bff", "border-color": "#c27bff", "border-width": 2.5, "shape": "hexagon", "width": 34, "height": 34 } },
+        { selector: "node[image]", style: { "background-image": "data(image)", "background-fit": "cover", "background-clip": "node" } },
+        { selector: "node:selected", style: { "border-color": "#ffffff", "border-width": 4 } },
+        { selector: "node.heard", style: { "opacity": 0.35 } },
+        { selector: "node.seed", style: { "border-color": "#facc15", "border-width": 3 } },
+        { selector: "node.path-highlight", style: { "border-color": "#fbbf24", "border-width": 4.5, "z-index": 20 } },
+        { selector: "edge.path-highlight", style: { "line-color": "#fbbf24", "target-arrow-color": "#fbbf24", "width": 3.2, "label": "data(relationLabel)", "color": "#fef08a", "z-index": 20 } },
+        {
+          selector: "edge",
+          style: {
+            "width": 1.6,
+            "line-color": "#475569",
+            "target-arrow-color": "#475569",
+            "target-arrow-shape": "triangle",
+            "curve-style": "bezier",
+            "label": "",
+            "font-size": "9px",
+            "color": "#cbd5e1",
+            "text-rotation": "autorotate",
+            "text-background-color": "#0b0d12",
+            "text-background-opacity": 0.85,
+            "text-background-padding": "2px",
+          },
+        },
+        {
+          selector: "edge.show-label",
+          style: {
+            "label": "data(relationLabel)",
+            "width": 2.2,
+            "z-index": 10,
+          },
+        },
+        { selector: 'edge[layer="label"]', style: { "line-color": "#c27bff", "target-arrow-color": "#c27bff" } },
+        { selector: 'edge[layer="sample"]', style: { "line-color": "#f87171", "target-arrow-color": "#f87171", "line-style": "dashed" } },
+        { selector: 'edge[layer="soft"]', style: { "line-color": "#38bdf8", "target-arrow-color": "#38bdf8", "line-style": "dotted" } },
+      ],
+      layout: { name: "cose", animate: false },
+    });
+
+    function setStatus(msg) {
+      document.getElementById("statusBar").textContent = msg;
+    }
+
+    async function refreshCacheStats() {
+      try {
+        const res = await fetch("/api/cache/stats");
+        const data = await res.json();
+        setStatus(`Nodes: ${cy.nodes().length} | Edges: ${cy.edges().length} | Cache: ${data.entries} (${data.size_kb} KB)`);
+      } catch (_) {}
+    }
+
+    function mergeGraph(graphData, focusNodeId = null) {
+      let added = 0;
+      const newlyAdded = [];
+      for (const n of graphData.nodes || []) {
+        const prev = nodeStore.get(n.id);
+        if (prev) {
+          prev.subtitle = prev.subtitle || n.subtitle;
+          prev.tags = Array.from(new Set([...(prev.tags || []), ...(n.tags || [])]));
+          prev.links = { ...(prev.links || {}), ...(n.links || {}) };
+          prev.meta = { ...(prev.meta || {}), ...(n.meta || {}) };
+        } else {
+          nodeStore.set(n.id, n);
+        }
+        if (cy.getElementById(n.id).length === 0) {
+          const addedNode = cy.add({
+            group: "nodes",
+            data: { id: n.id, label: n.label, type: n.type, mbid: n.mbid },
+          });
+          if (heardSet.has(n.id)) addedNode.addClass("heard");
+          if (seedIds.has(n.id)) addedNode.addClass("seed");
+          newlyAdded.push(nodeStore.get(n.id));
+          added++;
+        }
+      }
+      for (const e of graphData.edges || []) {
+        if (cy.getElementById(e.id).length === 0 && cy.getElementById(e.source).length && cy.getElementById(e.target).length) {
+          cy.add({
+            group: "edges",
+            data: {
+              id: e.id,
+              source: e.source,
+              target: e.target,
+              relation: e.relation,
+              relationLabel: e.relation.replace(/_/g, " "),
+              layer: e.layer,
+              detail: e.detail,
+            },
+          });
+        }
+      }
+      // Propagate Heard from any already-known release to its connected tracks
+      syncHeardFromReleases();
+      applyLayerFilters();
+      runLayout();
+      if (focusNodeId) {
+        selectNode(focusNodeId);
+      } else if (selectedNodeId) {
+        renderInspector(selectedNodeId);
+      }
+      renderNewForYou();
+      refreshCacheStats();
+      loadArtworkForNodes(newlyAdded);
+      return added;
+    }
+
+    async function loadArtworkForNodes(nodes) {
+      const queue = (nodes || []).filter((n) => n && n.type !== "label" && !n.image && !n._artRequested);
+      if (queue.length === 0) return;
+      queue.forEach((n) => (n._artRequested = true));
+
+      const worker = async () => {
+        while (queue.length > 0) {
+          const n = queue.shift();
+          try {
+            const artist = (n.meta && n.meta.artist_credit) || "";
+            const url = `/api/art?type=${encodeURIComponent(n.type)}&mbid=${encodeURIComponent(n.mbid || "")}&name=${encodeURIComponent(n.label || "")}&artist=${encodeURIComponent(artist)}`;
+            const res = await fetch(url);
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (data.image) {
+              n.image = data.image;
+              const el = cy.getElementById(n.id);
+              if (el.length) el.data("image", data.image);
+              if (selectedNodeId === n.id) renderInspector(n.id);
+            }
+          } catch (_) {}
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+    }
+
+    function resolveOverlaps(padding = 16, maxIter = 80) {
+      const nodes = cy.nodes(":visible");
+      if (nodes.length < 2) return;
+
+      for (let iter = 0; iter < maxIter; iter++) {
+        let moved = false;
+        const boxes = nodes.map((n) => ({
+          node: n,
+          bb: n.boundingBox({ includeNodes: true, includeLabels: true, includeOverlays: false }),
+        }));
+
+        for (let i = 0; i < boxes.length; i++) {
+          for (let j = i + 1; j < boxes.length; j++) {
+            const a = boxes[i];
+            const b = boxes[j];
+            const overlapX = Math.min(a.bb.x2, b.bb.x2) - Math.max(a.bb.x1, b.bb.x1) + padding;
+            const overlapY = Math.min(a.bb.y2, b.bb.y2) - Math.max(a.bb.y1, b.bb.y1) + padding;
+
+            if (overlapX > 0 && overlapY > 0) {
+              moved = true;
+              const acx = (a.bb.x1 + a.bb.x2) / 2;
+              const acy = (a.bb.y1 + a.bb.y2) / 2;
+              const bcx = (b.bb.x1 + b.bb.x2) / 2;
+              const bcy = (b.bb.y1 + b.bb.y2) / 2;
+
+              let dx = bcx - acx;
+              let dy = bcy - acy;
+              if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) {
+                dx = (i % 2 === 0 ? 1 : -1) * 0.5;
+                dy = (j % 2 === 0 ? 1 : -1) * 0.5;
+              }
+
+              // Push apart along the axis of least penetration
+              let shiftX = 0;
+              let shiftY = 0;
+              if (overlapX < overlapY) {
+                shiftX = (dx >= 0 ? 1 : -1) * (overlapX / 2 + 1);
+              } else {
+                shiftY = (dy >= 0 ? 1 : -1) * (overlapY / 2 + 1);
+              }
+
+              const pa = a.node.position();
+              const pb = b.node.position();
+              a.node.position({ x: pa.x - shiftX, y: pa.y - shiftY });
+              b.node.position({ x: pb.x + shiftX, y: pb.y + shiftY });
+              a.bb.x1 -= shiftX; a.bb.x2 -= shiftX; a.bb.y1 -= shiftY; a.bb.y2 -= shiftY;
+              b.bb.x1 += shiftX; b.bb.x2 += shiftX; b.bb.y1 += shiftY; b.bb.y2 += shiftY;
+            }
+          }
+        }
+        if (!moved) break;
+      }
+      cy.fit(undefined, 40);
+    }
+
+    function radialSortByType(centerId = null) {
+      const targetId = centerId || selectedNodeId || Array.from(seedIds)[0] || (cy.nodes()[0] && cy.nodes()[0].id());
+      if (!targetId) return;
+      const center = cy.getElementById(targetId);
+      if (!center.length) return;
+
+      const visibleNodes = cy.nodes(":visible");
+      if (visibleNodes.length < 2) return;
+
+      const typeOrder = { artist: 0, recording: 1, release: 2, label: 3 };
+      const layerOrder = { hard: 0, label: 1, sample: 2, soft: 3 };
+
+      const getEdgeLayer = (parentNode, childNode) => {
+        const direct = parentNode.edgesWith(childNode).filter(":visible");
+        if (direct.length) return layerOrder[direct[0].data("layer")] ?? 9;
+        return 9;
+      };
+
+      // 1. Build a BFS spanning tree from targetId so every node belongs to one parent branch
+      const childrenMap = new Map();
+      const depthMap = new Map();
+      visibleNodes.forEach((n) => childrenMap.set(n.id(), []));
+      depthMap.set(targetId, 0);
+
+      const queue = [center];
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        const curId = cur.id();
+        const d = depthMap.get(curId);
+        const neighbors = [];
+        cur.connectedEdges(":visible").forEach((edge) => {
+          const nb = edge.source().id() === curId ? edge.target() : edge.source();
+          if (nb.visible() && !depthMap.has(nb.id())) {
+            depthMap.set(nb.id(), d + 1);
+            neighbors.push(nb);
+          }
+        });
+        // Sort this branch's children by node type -> edge layer -> label
+        neighbors.sort((a, b) => {
+          const ta = typeOrder[a.data("type")] ?? 9;
+          const tb = typeOrder[b.data("type")] ?? 9;
+          if (ta !== tb) return ta - tb;
+          const la = getEdgeLayer(cur, a);
+          const lb = getEdgeLayer(cur, b);
+          if (la !== lb) return la - lb;
+          return (a.data("label") || "").localeCompare(b.data("label") || "");
+        });
+        childrenMap.set(curId, neighbors);
+        neighbors.forEach((nb) => queue.push(nb));
+      }
+
+      // Attach any disconnected visible nodes as outer children of root
+      const orphans = [];
+      visibleNodes.forEach((n) => {
+        if (!depthMap.has(n.id())) {
+          depthMap.set(n.id(), 1);
+          orphans.push(n);
+        }
+      });
+      if (orphans.length) {
+        childrenMap.get(targetId).push(...orphans);
+      }
+
+      // 2. Compute subtree angular weight (leaf count) so big branches get proportionally wider wedges
+      const weightMap = new Map();
+      function calcWeight(nodeId) {
+        const kids = childrenMap.get(nodeId) || [];
+        if (kids.length === 0) {
+          weightMap.set(nodeId, 1);
+          return 1;
+        }
+        let sum = 0;
+        for (const k of kids) sum += calcWeight(k.id());
+        // Give branches a slight padding bonus so sibling branches have breathing room
+        const w = Math.max(1, sum + 0.35);
+        weightMap.set(nodeId, w);
+        return w;
+      }
+      calcWeight(targetId);
+
+      // 3. Compute ring radii per depth so even the densest depth has room for labels
+      const countByDepth = new Map();
+      depthMap.forEach((d) => countByDepth.set(d, (countByDepth.get(d) || 0) + 1));
+      const maxDepth = Math.max(...Array.from(depthMap.values()));
+      const radiusByDepth = new Map();
+      radiusByDepth.set(0, 0);
+      let prevR = 0;
+      for (let d = 1; d <= maxDepth; d++) {
+        const cnt = countByDepth.get(d) || 1;
+        // Ensure circumference at depth d can comfortably fit all nodes + labels at depth d
+        const minCircumferenceR = (cnt * 135) / (2 * Math.PI);
+        const r = Math.max(prevR + 200, minCircumferenceR);
+        radiusByDepth.set(d, r);
+        prevR = r;
+      }
+
+      // 4. Recursively place each node at the center of its own non-overlapping angular wedge
+      const cx = center.position().x;
+      const cyPos = center.position().y;
+      center.position({ x: cx, y: cyPos });
+
+      function placeSubtree(nodeId, startAngle, endAngle) {
+        const kids = childrenMap.get(nodeId) || [];
+        if (kids.length === 0) return;
+
+        let totalW = 0;
+        for (const k of kids) totalW += weightMap.get(k.id()) || 1;
+
+        let curAngle = startAngle;
+        for (const k of kids) {
+          const w = weightMap.get(k.id()) || 1;
+          const span = ((endAngle - startAngle) * w) / totalW;
+          const midAngle = curAngle + span / 2;
+          const d = depthMap.get(k.id()) || 1;
+          const r = radiusByDepth.get(d) || d * 200;
+
+          k.position({
+            x: cx + r * Math.cos(midAngle),
+            y: cyPos + r * Math.sin(midAngle),
+          });
+
+          // Descendants stay strictly inside [curAngle, curAngle + span] — zero crossing branches!
+          placeSubtree(k.id(), curAngle, curAngle + span);
+          curAngle += span;
+        }
+      }
+
+      placeSubtree(targetId, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI);
+      resolveOverlaps(20, 80);
+      setStatus(`Branched radially by type around "${center.data("label")}".`);
+    }
+
+    function updateEdgeLabelVisibility() {
+      const showAll = document.getElementById("edgeLabelsToggle").checked;
+      cy.edges().removeClass("show-label");
+      if (showAll) {
+        cy.edges().addClass("show-label");
+      } else if (selectedNodeId) {
+        const el = cy.getElementById(selectedNodeId);
+        if (el.length) el.connectedEdges().addClass("show-label");
+      }
+    }
+
+    function runLayout() {
+      const name = document.getElementById("layoutSelect").value;
+      if (name === "radial_tree") {
+        radialSortByType();
+        return;
+      }
+      const opts =
+        name === "cose"
+          ? {
+              name: "cose",
+              animate: false,
+              nodeDimensionsIncludeLabels: true,
+              avoidOverlap: true,
+              nodeOverlap: 32,
+              nodeRepulsion: 55000,
+              idealEdgeLength: 170,
+              componentSpacing: 140,
+              padding: 40,
+            }
+          : name === "breadthfirst"
+          ? {
+              name: "breadthfirst",
+              directed: false,
+              avoidOverlap: true,
+              nodeDimensionsIncludeLabels: true,
+              padding: 40,
+              spacingFactor: 1.6,
+            }
+          : {
+              name: "concentric",
+              avoidOverlap: true,
+              nodeDimensionsIncludeLabels: true,
+              padding: 40,
+              minNodeSpacing: 65,
+            };
+      const layout = cy.layout(opts);
+      layout.on("layoutstop", () => {
+        resolveOverlaps(18, 90);
+      });
+      layout.run();
+    }
+
+    function applyLayerFilters() {
+      const enabled = new Set(
+        Array.from(document.querySelectorAll(".layer-toggle:checked")).map((cb) => cb.value)
+      );
+      cy.edges().forEach((edge) => {
+        const layer = edge.data("layer") || "hard";
+        edge.style("display", enabled.has(layer) ? "element" : "none");
+      });
+    }
+
+    async function expandNode(nodeId, mode = "credits") {
+      const n = nodeStore.get(nodeId);
+      if (!n) return;
+      setStatus(`Expanding ${n.label} (${mode})...`);
+      try {
+        const url = `/api/expand/${encodeURIComponent(n.type)}/${encodeURIComponent(n.mbid)}?mode=${encodeURIComponent(mode)}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        mergeGraph(data, nodeId);
+      } catch (err) {
+        setStatus(`Error: ${err.message}`);
+      }
+    }
+
+    function selectNode(nodeId) {
+      selectedNodeId = nodeId;
+      cy.nodes().unselect();
+      const el = cy.getElementById(nodeId);
+      if (el.length) {
+        el.select();
+      }
+      updateEdgeLabelVisibility();
+      renderInspector(nodeId);
+    }
+
+    function renderInspector(nodeId) {
+      const n = nodeStore.get(nodeId);
+      if (!n) return;
+      const card = document.getElementById("inspectorCard");
+      const mbType = n.type === "release" ? "release-group" : n.type;
+      const mbUrl = `https://musicbrainz.org/${mbType}/${n.mbid}`;
+      const queryText = n.meta && n.meta.artist_credit ? `${n.meta.artist_credit} ${n.label}` : n.label;
+      const qEnc = encodeURIComponent(queryText);
+
+      let expandBtns = "";
+      if (n.type === "artist") {
+        expandBtns = `
+          <button class="primary" onclick="expandNode('${n.id}', 'discover')">+ Discover New</button>
+          <button onclick="expandNode('${n.id}', 'credits')">+ Full Track Credits</button>
+          <button onclick="expandNode('${n.id}', 'releases')">+ Releases &amp; Labels</button>
+          <button onclick="expandNode('${n.id}', 'peers')">+ Scene Peers</button>
+        `;
+      } else if (n.type === "recording") {
+        expandBtns = `<button class="primary" onclick="expandNode('${n.id}', 'all')">+ Branch From Track</button>`;
+      } else if (n.type === "release") {
+        expandBtns = `<button class="primary" onclick="expandNode('${n.id}', 'all')">+ Tracks &amp; Labels</button>`;
+      } else if (n.type === "label") {
+        expandBtns = `<button class="primary" onclick="expandNode('${n.id}', 'all')">+ Labelmates</button>`;
+      }
+
+      const tagsHtml = (n.tags || []).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("");
+      const directLinks = [];
+      if (n.links && n.links.youtube) directLinks.push(`<a href="${n.links.youtube}" target="_blank">YouTube</a>`);
+      if (n.links && n.links.bandcamp) directLinks.push(`<a href="${n.links.bandcamp}" target="_blank">Bandcamp</a>`);
+      if (n.links && n.links.soundcloud) directLinks.push(`<a href="${n.links.soundcloud}" target="_blank">SoundCloud</a>`);
+      directLinks.push(`<a href="${mbUrl}" target="_blank">MusicBrainz</a>`);
+      directLinks.push(`<a href="https://music.youtube.com/search?q=${qEnc}" target="_blank">YT Music ↗</a>`);
+      directLinks.push(`<a href="https://bandcamp.com/search?q=${qEnc}" target="_blank">Bandcamp ↗</a>`);
+      directLinks.push(`<a href="https://soundcloud.com/search?q=${qEnc}" target="_blank">SoundCloud ↗</a>`);
+      directLinks.push(`<a href="https://www.whosampled.com/search/?q=${qEnc}" target="_blank">WhoSampled ↗</a>`);
+
+      const isSaved = savedMap.has(n.id);
+      const isHeard = heardSet.has(n.id);
+      const artHtml = n.image
+        ? `<img src="${n.image}" alt="" style="width:54px; height:54px; border-radius:${n.type === "artist" ? "50%" : "8px"}; object-fit:cover; border:2px solid #334155; flex-shrink:0;" />`
+        : "";
+      card.innerHTML = `
+        <div style="display:flex; gap:10px; align-items:center;">
+          ${artHtml}
+          <div style="min-width:0;">
+            <div>
+              <span class="badge badge-${n.type}">${n.type}</span>
+              <strong style="font-size:15px;">${escapeHtml(n.label)}</strong>
+            </div>
+            <div class="muted" style="margin-top:4px;">${escapeHtml(n.subtitle || "")}</div>
+          </div>
+        </div>
+        ${tagsHtml ? `<div style="margin-top:6px;">${tagsHtml}</div>` : ""}
+        <div class="btn-row">
+          ${expandBtns}
+          <button onclick="loadPreview('${n.id}')">▶ Listen</button>
+          <button onclick="toggleHeard('${n.id}')">${isHeard ? "Unmark Heard" : "✓ Already Know"}</button>
+          <button onclick="toggleSave('${n.id}')">${isSaved ? "✓ Saved" : "+ Save"}</button>
+        </div>
+        <div class="links-row">${directLinks.join(" · ")}</div>
+      `;
+
+      // Render connections list
+      const el = cy.getElementById(nodeId);
+      const edges = el.connectedEdges();
+      const connCard = document.getElementById("connectionsCard");
+      const connList = document.getElementById("connList");
+      document.getElementById("connCount").textContent = edges.length;
+      if (edges.length > 0) {
+        connCard.style.display = "block";
+        connList.innerHTML = edges
+          .map((edge) => {
+            const other = edge.source().id() === nodeId ? edge.target() : edge.source();
+            const otherData = nodeStore.get(other.id());
+            const detail = edge.data("detail") || edge.data("relationLabel");
+            return `
+              <div class="list-item" onclick="selectNode('${other.id()}')">
+                <span class="badge badge-${otherData.type}">${otherData.type}</span>
+                <strong>${escapeHtml(otherData.label)}</strong>
+                <div class="muted">${escapeHtml(detail)}</div>
+              </div>
+            `;
+          })
+          .join("");
+      } else {
+        connCard.style.display = "none";
+      }
+    }
+
+    async function loadPreview(nodeId) {
+      const n = nodeStore.get(nodeId);
+      if (!n) return;
+      const playerCard = document.getElementById("playerCard");
+      const playerBody = document.getElementById("playerBody");
+      playerCard.style.display = "block";
+      playerBody.innerHTML = `<div class="muted" style="margin-top:6px;">Finding preview for ${escapeHtml(n.label)}...</div>`;
+
+      const queryText =
+        (n.meta && n.meta.preview_query) ||
+        (n.meta && n.meta.artist_credit ? `${n.meta.artist_credit} ${n.label}` : n.label);
+      const directUrl = (n.links && (n.links.soundcloud || n.links.youtube)) || "";
+      try {
+        const res = await fetch(
+          `/api/preview?q=${encodeURIComponent(queryText)}&url=${encodeURIComponent(directUrl)}`
+        );
+        const data = await res.json();
+        if (data.embed_url) {
+          const height = data.source === "soundcloud" ? 120 : 195;
+          playerBody.innerHTML = `
+            <iframe class="player" height="${height}" src="${data.embed_url}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+            ${data.external_url ? `<div class="links-row"><a href="${data.external_url}" target="_blank">Open on ${data.source} ↗</a></div>` : ""}
+          `;
+        } else {
+          playerBody.innerHTML = `<div class="muted" style="margin-top:6px;">No inline preview found — use the YT Music / Bandcamp / SoundCloud links above.</div>`;
+        }
+      } catch (err) {
+        playerBody.innerHTML = `<div class="muted">Preview error: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function getReleaseTrackIds(releaseId) {
+      const el = cy.getElementById(releaseId);
+      if (!el.length) return [];
+      const trackIds = [];
+      el.connectedEdges().forEach((edge) => {
+        const rel = edge.data("relation");
+        if (rel === "contains_track" || rel === "on_release") {
+          const other = edge.source().id() === releaseId ? edge.target() : edge.source();
+          if (other.data("type") === "recording") {
+            trackIds.push(other.id());
+          }
+        }
+      });
+      return trackIds;
+    }
+
+    function syncHeardFromReleases() {
+      let changed = false;
+      cy.nodes('[type="release"]').forEach((relNode) => {
+        if (!heardSet.has(relNode.id())) return;
+        for (const tid of getReleaseTrackIds(relNode.id())) {
+          if (!heardSet.has(tid)) {
+            heardSet.add(tid);
+            const tel = cy.getElementById(tid);
+            if (tel.length) tel.addClass("heard");
+            changed = true;
+          }
+        }
+      });
+      if (changed) persistHeard();
+    }
+
+    function toggleHeard(nodeId) {
+      const el = cy.getElementById(nodeId);
+      const n = nodeStore.get(nodeId);
+      const markingHeard = !heardSet.has(nodeId);
+
+      if (markingHeard) {
+        heardSet.add(nodeId);
+        if (el.length) el.addClass("heard");
+      } else {
+        heardSet.delete(nodeId);
+        if (el.length) el.removeClass("heard");
+      }
+
+      // If you know an album/EP, you know all its tracks (and vice versa if unmarking)
+      if (n && n.type === "release") {
+        const trackIds = getReleaseTrackIds(nodeId);
+        for (const tid of trackIds) {
+          const tel = cy.getElementById(tid);
+          if (markingHeard) {
+            heardSet.add(tid);
+            if (tel.length) tel.addClass("heard");
+          } else {
+            heardSet.delete(tid);
+            if (tel.length) tel.removeClass("heard");
+          }
+        }
+        if (trackIds.length > 0) {
+          setStatus(
+            markingHeard
+              ? `Marked "${n.label}" + ${trackIds.length} tracks as already known.`
+              : `Unmarked "${n.label}" + ${trackIds.length} tracks.`
+          );
+        }
+      }
+
+      persistHeard();
+      renderNewForYou();
+      if (selectedNodeId === nodeId) renderInspector(nodeId);
+    }
+
+    function renderNewForYou() {
+      const list = document.getElementById("newForYouList");
+      // Also exclude the seed track's own performing artist(s) so "New For You" only lists genuinely new artists
+      const seedArtists = new Set(seedIds);
+      cy.edges('[relation="performed_by"]').forEach((edge) => {
+        if (seedIds.has(edge.source().id())) seedArtists.add(edge.target().id());
+      });
+      const items = Array.from(nodeStore.values()).filter(
+        (n) =>
+          (n.type === "artist" || n.type === "recording") &&
+          !seedArtists.has(n.id) &&
+          !heardSet.has(n.id)
+      );
+      document.getElementById("newCount").textContent = items.length;
+      if (items.length === 0) {
+        list.innerHTML = `<div class="muted">Seed a song or artist to see new music here.</div>`;
+        return;
+      }
+      list.innerHTML = items
+        .slice(0, 30)
+        .map(
+          (n) => `
+          <div class="list-item" style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <div style="flex:1; min-width:0;" onclick="selectNode('${n.id}')">
+              <span class="badge badge-${n.type}">${n.type}</span>
+              <strong>${escapeHtml(n.label)}</strong>
+              <div class="muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(n.subtitle || "")}</div>
+            </div>
+            <div style="display:flex; gap:4px; flex-shrink:0;">
+              <button style="padding:3px 7px; font-size:11px;" title="Play preview" onclick="event.stopPropagation(); selectNode('${n.id}'); loadPreview('${n.id}')">▶</button>
+              <button style="padding:3px 6px; font-size:11px;" title="Already know / hide" onclick="event.stopPropagation(); toggleHeard('${n.id}')">✓</button>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    function toggleSave(nodeId) {
+      const n = nodeStore.get(nodeId);
+      if (!n) return;
+      if (savedMap.has(nodeId)) {
+        savedMap.delete(nodeId);
+      } else {
+        savedMap.set(nodeId, n);
+      }
+      renderSaved();
+      renderInspector(nodeId);
+    }
+
+    function renderSaved() {
+      const list = document.getElementById("savedList");
+      document.getElementById("savedCount").textContent = savedMap.size;
+      if (savedMap.size === 0) {
+        list.innerHTML = `<div class="muted">Click "+ Save" on any node to collect discoveries.</div>`;
+        return;
+      }
+      list.innerHTML = Array.from(savedMap.values())
+        .map(
+          (n) => `
+          <div class="list-item" onclick="selectNode('${n.id}')">
+            <span class="badge badge-${n.type}">${n.type}</span>
+            <strong>${escapeHtml(n.label)}</strong>
+            <span class="muted"> — ${escapeHtml(n.subtitle || "")}</span>
+          </div>`
+        )
+        .join("");
+    }
+
+    async function runSeedSearch() {
+      const q = document.getElementById("seedInput").value.trim();
+      if (!q) return;
+      const btn = document.getElementById("searchBtn");
+      btn.disabled = true;
+      setStatus(`Searching "${q}"...`);
+      try {
+        const res = await fetch(`/api/seed?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const box = document.getElementById("candidatesBox");
+        const list = document.getElementById("candidateList");
+        const urlInfoText = document.getElementById("urlInfoText");
+
+        if (data.error) {
+          setStatus(data.error);
+          return;
+        }
+        if (data.url_info) {
+          urlInfoText.textContent = `Parsed URL (${data.url_info.extractor}): ${data.url_info.artist} — ${data.url_info.title}`;
+        } else {
+          urlInfoText.textContent = "";
+        }
+
+        const cands = data.candidates || [];
+        if (cands.length === 0) {
+          setStatus("No matches found in MusicBrainz.");
+          return;
+        }
+        list.innerHTML = cands
+          .map(
+            (c, idx) => `
+            <div class="list-item" data-idx="${idx}">
+              <span class="badge badge-${c.type}">${c.type}</span>
+              <strong>${escapeHtml(c.label)}</strong>
+              <div class="muted">${escapeHtml(c.subtitle || "")}</div>
+            </div>`
+          )
+          .join("");
+        list.querySelectorAll(".list-item").forEach((el) => {
+          el.addEventListener("click", () => {
+            const picked = cands[Number(el.dataset.idx)];
+            box.style.display = "none";
+            seedIds.add(picked.id);
+            mergeGraph({ nodes: [picked], edges: [] }, picked.id);
+            cy.getElementById(picked.id).addClass("seed");
+            expandNode(picked.id, picked.type === "artist" ? "discover" : "all");
+          });
+        });
+        box.style.display = "block";
+        setStatus(`Found ${cands.length} seed candidates.`);
+      } catch (err) {
+        setStatus(`Search error: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    cy.on("tap", "node", (evt) => {
+      selectNode(evt.target.id());
+    });
+
+    cy.on("dbltap", "node", (evt) => {
+      const id = evt.target.id();
+      const n = nodeStore.get(id);
+      if (n) {
+        expandNode(id, n.type === "artist" ? "discover" : "all");
+      }
+    });
+
+    cy.on("mouseover", "edge", (evt) => {
+      evt.target.addClass("show-label");
+    });
+    cy.on("mouseout", "edge", (evt) => {
+      updateEdgeLabelVisibility();
+    });
+
+    document.getElementById("edgeLabelsToggle").addEventListener("change", updateEdgeLabelVisibility);
+    document.getElementById("searchBtn").addEventListener("click", runSeedSearch);
+    document.getElementById("seedInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runSeedSearch();
+    });
+    document.getElementById("closeCandidatesBtn").addEventListener("click", () => {
+      document.getElementById("candidatesBox").style.display = "none";
+    });
+    document.getElementById("closePlayerBtn").addEventListener("click", () => {
+      document.getElementById("playerCard").style.display = "none";
+      document.getElementById("playerBody").innerHTML = "";
+    });
+    document.getElementById("layoutSelect").addEventListener("change", runLayout);
+    document.getElementById("fitBtn").addEventListener("click", () => cy.fit(undefined, 30));
+    document.getElementById("unoverlapBtn").addEventListener("click", () => {
+      resolveOverlaps(24, 140);
+      setStatus("Unoverlapped nodes.");
+    });
+    async function runLinkArtists() {
+      const a = document.getElementById("linkArtistA").value.trim();
+      const b = document.getElementById("linkArtistB").value.trim();
+      const resText = document.getElementById("linkResultText");
+      const btn = document.getElementById("findLinkBtn");
+      if (!a || !b) {
+        resText.textContent = "Enter both Artist A and Artist B.";
+        return;
+      }
+      btn.disabled = true;
+      resText.textContent = `Searching paths between "${a}" and "${b}" (up to 3 hops)...`;
+      setStatus(`Linking "${a}" ↔ "${b}"...`);
+      try {
+        const res = await fetch(`/api/link?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}&max_hops=3`);
+        const data = await res.json();
+        if (!data.found) {
+          resText.textContent = data.error || "No connection found within 3 hops.";
+          setStatus(resText.textContent);
+          return;
+        }
+        cy.elements().removeClass("path-highlight");
+        mergeGraph({ nodes: data.nodes, edges: data.edges }, data.path_node_ids[0]);
+        for (const nid of data.path_node_ids || []) {
+          cy.getElementById(nid).addClass("path-highlight");
+        }
+        for (const eid of data.path_edge_ids || []) {
+          cy.getElementById(eid).addClass("path-highlight");
+        }
+        const summary = (data.paths || []).slice(0, 3).map((p) => p.join(" → ")).join("  |  ");
+        resText.textContent = `Found ${data.hops}-hop link: ${summary}`;
+        setStatus(`Linked ${data.artist_a} ↔ ${data.artist_b} in ${data.hops} hop(s).`);
+      } catch (err) {
+        resText.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("linkToggleBtn").addEventListener("click", () => {
+      const bar = document.getElementById("linkBar");
+      const opening = bar.style.display === "none";
+      bar.style.display = opening ? "flex" : "none";
+      if (opening && selectedNodeId) {
+        const n = nodeStore.get(selectedNodeId);
+        if (n && n.type === "artist" && !document.getElementById("linkArtistA").value.trim()) {
+          document.getElementById("linkArtistA").value = n.label;
+        }
+      }
+    });
+    document.getElementById("findLinkBtn").addEventListener("click", runLinkArtists);
+    document.getElementById("linkArtistB").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runLinkArtists();
+    });
+
+    document.getElementById("radialSortBtn").addEventListener("click", () => {
+      radialSortByType();
+    });
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      cy.elements().remove();
+      nodeStore.clear();
+      seedIds.clear();
+      selectedNodeId = null;
+      document.getElementById("connectionsCard").style.display = "none";
+      renderNewForYou();
+      refreshCacheStats();
+    });
+    document.querySelectorAll(".layer-toggle").forEach((cb) => {
+      cb.addEventListener("change", applyLayerFilters);
+    });
+    document.getElementById("copySavedBtn").addEventListener("click", () => {
+      const text = Array.from(savedMap.values())
+        .map((n) => `- [${n.type}] ${n.label}${n.subtitle ? " (" + n.subtitle + ")" : ""}`)
+        .join("\n");
+      if (text) {
+        navigator.clipboard.writeText(text);
+        setStatus("Copied saved trail to clipboard.");
+      }
+    });
+
+    refreshCacheStats();
+  </script>
+</body>
+</html>

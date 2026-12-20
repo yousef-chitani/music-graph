@@ -23,3 +23,8 @@ Then open **http://127.0.0.1:8787** in your browser.
 - **Audition new music:** Use the **New For You** sidebar to 1-click preview (`▶`) or mark artists/albums you already know (`✓` — marking an album automatically marks all its tracks).
 - **Link 2 Artists:** Click **Link 2 Artists** in the top bar to find 1–3 hop paths connecting any two artists.
 - **Layout controls:** Switch between **Radial Branches**, **Force (COSE)**, **Tree**, and **Concentric**, or click **Radial by Type** / **Unoverlap** anytime.
+
+## Roadmap & Handover
+
+- [PLAN.md](PLAN.md) — v1 status, v2 (Playlist Seeding + Genre Vector Space blending/optimising), and v3 roadmap.
+- [HANDOVER.md](HANDOVER.md) — architecture, file map, API endpoints, known gaps, and next steps for picking up development.

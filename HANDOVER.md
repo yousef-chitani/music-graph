@@ -1,7 +1,7 @@
 # Handover — Music Graph Explorer
 
 **Repo:** https://github.com/yousef-chitani/music-graph (branch `main`, MIT license)  
-**Local path:** `C:\Users\FQN\.gemini\antigravity\scratch\music-graph`  
+**Local path:** `D:\Repos\music-graph`  
 **Stack:** Python 3.10+ (FastAPI + Uvicorn + `yt-dlp` + stdlib `urllib`/`sqlite3`) + single-file Cytoscape.js frontend (`static/index.html`). No Node build step, no API keys required for v1.
 
 ---
